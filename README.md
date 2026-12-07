@@ -1,215 +1,96 @@
-# financial-data-aggregation-platform - Financial Data Aggregation & Regulatory Reporting Platform
+# Financial Data Aggregation & Regulatory Reporting Platform
 
-A cloud-native, event-driven financial data aggregation and regulatory reporting platform built using **Java 21, Spring Boot, Apache Kafka, PostgreSQL, and Docker**.
+A portfolio project demonstrating a cloud-native, event-driven backend for financial reporting workflows. It is inspired by common banking/reporting use cases and contains no employer code, data, credentials, or proprietary implementation details.
 
-The project demonstrates how distributed microservices can ingest financial data, validate and consolidate records, process reporting requests asynchronously, and notify users when reports are successfully generated.
+## What it demonstrates
 
-Designed around enterprise banking and financial services use cases, the platform focuses on scalability, reliability, maintainability, and data consistency.
+- Java 21 and Spring Boot REST API design
+- Layered architecture (API, service, domain, repository, messaging)
+- PostgreSQL persistence with Spring Data JPA
+- Kafka event publication and asynchronous event consumption
+- Request validation and centralized API exception handling
+- Health/metrics endpoints through Spring Boot Actuator
+- Docker packaging and local dependency orchestration
+- Maven build and GitHub Actions CI
 
-## Business Problem
-
-Financial institutions process large volumes of financial data originating from multiple upstream systems. Consolidating this information into accurate and consistent reports is challenging due to:
-
-- Multiple data sources and inconsistent data formats.
-- Large-volume data ingestion and processing requirements.
-- Dependencies between distributed services.
-- Failures during asynchronous processing.
-- Duplicate event consumption and data consistency challenges.
-- The need for reliable reporting and timely user notifications.
-
-This project addresses these challenges through a microservices-based, event-driven architecture.
-
-## Key Features
-
-- **Microservices Architecture:** Independently deployable services with clearly defined responsibilities.
-- **Financial Data Ingestion:** REST APIs to receive financial data from upstream systems.
-- **Data Validation:** Validation of incoming financial records before processing.
-- **Data Aggregation:** Consolidation of financial records into reporting datasets.
-- **Asynchronous Communication:** Kafka-based communication between microservices.
-- **Report Management:** Create, track and retrieve report generation requests.
-- **Notification Service:** Event-driven notifications when report processing completes.
-- **Database Persistence:** PostgreSQL integration using Spring Data JPA.
-- **Containerization:** Docker-based application packaging.
-- **Automated Testing:** JUnit 5 and Mockito-based unit testing.
-- **CI Pipeline:** Automated build and test execution using GitHub Actions.
-
-## Technology Stack
-
-| Category | Technologies |
-|---|---|
-| Programming Language | Java 21 |
-| Backend Framework | Spring Boot |
-| Microservices | Spring Cloud |
-| Messaging | Apache Kafka |
-| Database | PostgreSQL |
-| ORM | Spring Data JPA / Hibernate |
-| API | REST |
-| Build Tool | Maven |
-| Testing | JUnit 5, Mockito |
-| Containerization | Docker, Docker Compose |
-| CI/CD | GitHub Actions |
-| Version Control | Git, GitHub |
-
-## High-Level Architecture
+## Architecture (current MVP)
 
 ```mermaid
-flowchart TD
-    A[Client / Upstream Systems] --> B[Report Management Service]
-    A --> C[Data Ingestion Service]
-    B --> D[(PostgreSQL)]
-    C --> E[Data Validation]
-    E --> F[Kafka]
-    F --> G[Aggregation Service]
-    G --> D
-    G --> H[Report Completion Event]
-    H --> I[Kafka]
-    I --> J[Notification Service]
-    J --> K[Email Notification]
+flowchart LR
+  Client[API Client] --> API[Report Management API]
+  API --> DB[(PostgreSQL)]
+  API -->|report.requested event| K[(Apache Kafka)]
+  K --> Consumer[Report Event Consumer]
+  Consumer -. future extension .-> Aggregation[Aggregation Worker]
+  Aggregation -. future extension .-> DB
 ```
 
-### Microservices Responsibilities
+The current consumer logs the event as a clear extension point. The next implementation milestone is a separate aggregation worker that validates input data, computes report totals, persists report results, and emits `report.completed`.
 
-**1. Report Management Service**
-- Exposes REST APIs for creating report requests.
-- Maintains report lifecycle and processing status.
-- Provides APIs to retrieve report details.
+## Run locally
 
-**2. Data Ingestion Service**
-- Accepts financial data through REST endpoints.
-- Validates incoming records.
-- Publishes data ingestion events to Kafka.
-
-**3. Aggregation Service**
-- Consumes financial data events.
-- Processes and consolidates financial records.
-- Persists aggregated reporting data.
-- Publishes report completion events.
-
-**4. Notification Service**
-- Consumes report completion events.
-- Triggers notifications to relevant users.
-- Handles asynchronous notification processing.
-
-## Event-Driven Communication
-
-Apache Kafka is used to decouple microservices and support asynchronous communication.
-
-Example workflow:
-
-1. A client submits financial data.
-2. The ingestion service validates the request.
-3. A financial data event is published to Kafka.
-4. The aggregation service consumes the event.
-5. Financial records are consolidated and persisted.
-6. A report completion event is published.
-7. The notification service consumes the completion event.
-8. The user receives a notification.
-
-This architecture reduces direct service-to-service dependencies and allows individual services to scale independently.
-
-## API Design
-
-Example REST endpoints:
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/api/reports` | Create a report request |
-| GET | `/api/reports/{id}` | Retrieve report details |
-| GET | `/api/reports` | Retrieve report requests |
-| POST | `/api/financial-data` | Submit financial data |
-| GET | `/api/reports/{id}/status` | Retrieve processing status |
-
-## Database Design
-
-The platform uses PostgreSQL for persistent storage.
-
-Core entities:
-
-- **Report:** Stores report request information and processing status.
-- **FinancialRecord:** Stores incoming financial data.
-- **AggregatedReport:** Stores consolidated reporting results.
-- **ProcessingStatus:** Tracks processing lifecycle and outcomes.
-
-## Running the Application
-
-### Prerequisites
-
-- Java 21
-- Maven 3.9+
-- Docker Desktop
-- Git
-
-### Clone the Repository
+Requirements: JDK 21, Maven 3.9+, Docker and Docker Compose.
 
 ```bash
-git clone https://github.com/<your-username>/financial-data-aggregation-platform.git
-
-cd financial-data-aggregation-platform
+docker compose up -d
+mvn spring-boot:run
 ```
 
-### Build the Application
+The API starts at `http://localhost:8080`. Health check: `GET /actuator/health`.
+
+## API financials
+
+Create a report request:
 
 ```bash
-mvn clean install
+curl -X POST http://localhost:8080/api/v1/reports \
+  -H 'Content-Type: application/json' \
+  -d '{"reportType":"RISK_EXPOSURE"}'
 ```
 
-### Run Using Docker Compose
+Fetch a request using the returned UUID:
 
 ```bash
-docker compose up --build
+curl http://localhost:8080/api/v1/reports/{reportId}
 ```
 
-### Run Tests
+A successful create returns HTTP `202 Accepted`; the service persists the request and publishes a keyed `report.requested` event to Kafka.
 
-```bash
-mvn test
-```
+## Configuration
 
-## Engineering Considerations
+Environment variables can override local defaults:
 
-The architecture is designed with the following production concerns in mind:
+| Variable | Default |
+|---|---|
+| `DB_URL` | `jdbc:postgresql://localhost:5432/reporting` |
+| `DB_USERNAME` | `reporting` |
+| `DB_PASSWORD` | `reporting` |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` |
 
-- **Scalability:** Independent scaling of services based on processing demand.
-- **Reliability:** Retry strategies and failure handling for asynchronous processing.
-- **Data Consistency:** Transaction management and reliable event publishing.
-- **Idempotency:** Protection against duplicate event processing.
-- **Observability:** Centralized logging, health checks and monitoring.
-- **Security:** Authentication and authorization for financial APIs.
+Local credentials are for development only. Use a secret manager and managed identities in a deployed environment. Do not commit real secrets.
 
-These are architectural considerations and potential extensions where not yet implemented.
+## Engineering decisions and production hardening
 
-## Future Enhancements
+1. **Reliable database-to-Kafka publishing:** the sample publishes after saving in the service method for readability. For production, implement the transactional outbox pattern so a database commit cannot succeed while event publication is lost (or vice versa).
+2. **Idempotency:** use the event ID/report ID as an idempotency key and enforce unique processing constraints.
+3. **Retries and dead-letter topic:** configure bounded retries, exponential backoff and a dead-letter topic for poison messages.
+4. **Schema evolution:** use versioned event contracts and a schema registry (Avro/Protobuf/JSON Schema).
+5. **Security:** add OAuth2 resource-server JWT validation, role-based authorization, TLS and audit logging.
+6. **Data correctness:** add domain validation, reconciliation rules, decimal-safe monetary calculations (`BigDecimal`) and immutable report snapshots.
+7. **Observability:** add structured logs, correlation IDs, distributed tracing, Micrometer metrics and dashboards.
+8. **Deployment:** add Helm charts, Kubernetes probes, resource requests/limits, autoscaling and GCP Secret Manager/Workload Identity integration.
 
-- Implement Transactional Outbox Pattern for reliable event publishing.
-- Introduce Kafka retry topics and Dead Letter Queues.
-- Implement idempotent Kafka consumers.
-- Integrate Spring Security with JWT authentication.
-- Add distributed tracing using OpenTelemetry.
-- Deploy microservices on Google Kubernetes Engine (GKE).
-- Introduce Helm charts for Kubernetes deployments.
-- Implement integration testing using Testcontainers.
-- Develop an Angular dashboard for report tracking and visualization.
-- Add performance testing using JMeter or Gatling.
+## Suggested roadmap
 
-## Learning Outcomes
+- [ ] Add financial record ingestion API and validation rules
+- [ ] Build aggregation worker and persist report line items
+- [ ] Add report lifecycle transitions and `report.completed` event
+- [ ] Implement transactional outbox and idempotent consumers
+- [ ] Add integration tests using Testcontainers for PostgreSQL and Kafka
+- [ ] Add JWT security and audit trail
+- [ ] Add Angular dashboard for report status and results
+- [ ] Add Helm deployment for GKE and GCP observability
 
-This project demonstrates practical understanding of:
+## Disclaimer
 
-- Enterprise Java application development.
-- Distributed systems and microservices architecture.
-- Event-driven architecture using Apache Kafka.
-- Financial data processing and aggregation.
-- REST API design and database integration.
-- Containerization and cloud-native deployment.
-- Testing strategies and CI automation.
-- Production-readiness considerations for distributed applications.
-
----
-
-**Author:** Surabhi Dhage
-
-**Role:** Senior Java Backend Developer | Technical Lead
-
-**Domain:** Banking & Financial Services
-
-**Technologies:** Java 21 | Spring Boot | Kafka | PostgreSQL | Docker | GCP
+This is an educational portfolio implementation using synthetic concepts and data. It is not affiliated with or representative of any former or current employer's internal systems.
